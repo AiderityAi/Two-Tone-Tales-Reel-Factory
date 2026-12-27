@@ -392,6 +392,43 @@ const gallery=()=>gals.forEach(({p,g,v})=>{g.className="gal";g.textContent=v.tex
 const prior=draw;draw=()=>{prior();gallery()};gallery();
 $("goal").onchange=()=>{if(!media.length)return $("status").textContent="Add a photo or video first, then pick an objective.";basic();persist();$("status").textContent=$("goal").value+" draft applied. Edit it below, or press Generate storyboard."};
 $("gen").addEventListener("click",()=>setTimeout(()=>$("dirs").scrollIntoView({behavior:"smooth"}),600));
-const ai=el("p",$("goal").closest("section"),"AI: checking…");$("goal").closest("label").before(ai);linked.then(()=>ai.textContent=sample?"AI: connected":"AI: not available in this view. Drafts are built from your note and objective.")})();
+const ai=el("p",$("goal").closest("section"),"AI: checking…");$("goal").closest("label").before(ai);linked.then(()=>ai.textContent=sample?"AI: connected":"Built-in drafting is on: your Reel is written from your note and objective. AI photo review is off in this view.")})();
+
+;(()=>{const B=(box,n,f,c="small")=>{const b=el("button",box,n);b.className=c;b.style.margin="3px";b.onclick=f;return b};
+$("reel").append($("prevbox"));
+const p0=paint;paint=(m,text,p=0)=>p0(m,media.length==1&&p>.7&&project.current?.cta?project.current.cta:text,p);
+const ready=document.createElement("div");ready.hidden=true;$("dirs").before(ready);el("h3",ready,"✅ Your Reel is drafted");const sum=el("p",ready);sum.style.whiteSpace="pre-line";
+B(ready,"⬇ Create and download my Reel",()=>$("make").click(),"");B(ready,"See preview",()=>$("live").scrollIntoView({behavior:"smooth"}));
+B(ready,"Copy caption",()=>{const c=project.current||{};navigator.clipboard.writeText([c.caption,c.cta,c.hashtags].join("\n\n")).then(()=>$("status").textContent="Caption copied.",()=>$("status").textContent="Copy it from 04 Captions.")});
+const ig=el("a",ready,"Open Instagram");ig.href="https://instagram.com/twotonetales_";ig.target="_blank";ig.rel="noopener";ig.className="pick";
+const card=()=>{const c=project.current;ready.hidden=!c||!media.length;if(c)sum.textContent="Opening text: "+(media[0]?.text||"")+"\nCaption: "+c.caption+"\n"+c.hashtags};
+const prior=draw;draw=()=>{prior();card()};
+const auto=async()=>{if(!media.length||busy)return;go("reel");if(media.length==1&&media[0].video)media[0].secs=Math.max(3,Math.min(15,Math.ceil(media[0].node.duration)||7));await linked;if(sample){$("gen").click()}else{basic();persist();$("status").textContent="Reel drafted. Check it, then create and download."}ready.scrollIntoView({behavior:"smooth"})};
+const L=load;load=async(fs,tags)=>{const n=media.length;await L(fs,tags);if(media.length>n)await auto()};
+B($("dirs").parentNode,"⚡ Create my whole Reel",auto,"");
+// daily plan
+const day3=el("div",$("cal"));$("cal").querySelector(":scope>h2").after(day3);el("h3",day3,"Today’s 3 posts");const dt=el("input",day3);dt.type="date";dt.value=new Date().toLocaleDateString("en-CA");dt.ariaLabel="Plan date";
+const out=el("div",day3);
+const three=()=>{out.textContent="";const d=dt.value,r=D.c.find(x=>x[0]>=d)||D.c[0],all=Object.keys(P).flatMap(c=>ideas(c)),k=Math.floor(Date.parse(d)/864e5)||0,x=all[k%all.length],y=all[(k*7+40)%all.length];
+ if(r[0]!=d)el("p",out,"Your calendar starts "+us(r[0])+", so this previews that day.");
+ [["Reel",r[5],r[6],r[8]],["Carousel",x,"Swipe: "+x.split(":")[0],"Save this for later. Slides: cover, close-up, detail, moment, question."],["Story",y,y.split(":")[0]+"?","Three frames: the moment, a poll, a question box."]].forEach(([type,t,hook,cta],i)=>{const row=el("div",out);row.className="row";const b=el("div",row);el("b",b,(i+1)+". "+type+": "+t);el("div",b,"Hook: "+hook);el("div",b,cta);
+  B(b,"Use this",()=>{brief=type+": "+t;project.current={theme:t,caption:hook+" Love, Dior",hashtags:"#TwoToneTales #Pomsky #PomskyLife #Heterochromia #DogReels",cta};show(project.current);if(media.length){media[0].text=hook;draw();go("reel")}else go("lib");persist();$("status").textContent=media.length?"Loaded. Check that your footage matches the idea.":"Idea saved. Now upload your photo or video."})})};
+B(day3,"✨ Generate 3 posts",three,"");dt.onchange=three;three();
+// schedule: weekday 0=Sun
+const SL=[[19,"Photo"],[14,"Reel"],[13,"Carousel"],[12,"Reel"],[9,"Stories"],[18,"Reel"],[19,"Reel"]],days=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const hr=h=>(h%12||12)+":00 "+(h<12?"AM":"PM");
+const sch=el("details",$("cal"));day3.after(sch);el("summary",sch,"Posting schedule: hourly, daily, weekly");
+days.forEach((n,i)=>el("div",sch,n+": make by "+hr(SL[i][0]-2)+", post "+SL[i][1]+" at "+hr(SL[i][0])+", reply to comments until "+hr(SL[i][0]+1)));
+el("p",sch,"Weekly: 4 Reels, 1 carousel, 1 photo, 1 Stories day. The 3 daily ideas are choices: post the main one and use others as Stories. Times are your device’s local time. They are test slots drawn from studies that disagree, so keep what your own results support.");
+[["Buffer 2026 study","https://buffer.com/resources/best-time-to-post-social-media/"],["Sprout Social 2026 data","https://sproutsocial.com/insights/best-time-to-post-on-social-media/"],["Iconosquare 2026 study","https://www.iconosquare.com/blog/best-time-to-post-on-social-media"]].forEach(([n,u])=>{const l=el("a",el("p",sch),n);l.href=u;l.target="_blank";l.rel="noopener"});
+const stamp=(d,h)=>d.toLocaleDateString("en-CA").replace(/-/g,"")+"T"+String(h).padStart(2,"0")+"0000";
+B(sch,"⏰ Add reminders to my calendar",async()=>{const start=new Date(),ev=SL.map(([h,type],i)=>{const d=new Date(start);d.setDate(d.getDate()+(i-d.getDay()+7)%7);return[["Make your "+type,h-2],["Post your "+type,h]].map(([t,at])=>["BEGIN:VEVENT","UID:2tt-"+i+"-"+at+"@twotonetales","DTSTAMP:"+stamp(start,0),"DTSTART:"+stamp(d,at),"DURATION:PT30M","RRULE:FREQ=WEEKLY","SUMMARY:Two Tone Tales: "+t,"BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+t,"TRIGGER:PT0M","END:VALARM","END:VEVENT"].join("\r\n")).join("\r\n")}).join("\r\n");
+ try{await linked;await downloads.save({filename:"two-tone-tales-reminders.ics",data:["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//2TT//EN",ev,"END:VCALENDAR"].join("\r\n")});$("status").textContent="Open the saved file and add the events to your calendar."}catch{$("status").textContent="The reminder file couldn’t be saved here. Add the times in the schedule to your phone’s calendar."}},"");
+// live trigger
+const bar=document.createElement("div");bar.style.cssText="background:var(--card);border:2px solid var(--tan);border-radius:10px;padding:10px;text-align:center;margin:8px 0";nav.after(bar);const msg=el("div",bar);
+const done=B(bar,"✓ Mark posted",()=>{const d=new Date().toLocaleDateString("en-CA");(log[d]??={}).Status="Posted";try{localStorage.setItem("log",JSON.stringify(log))}catch{}month();tick()});
+const tick=()=>{const n=new Date(),i=n.getDay(),[h,type]=SL[i],t=n.getHours()+n.getMinutes()/60,posted=log[n.toLocaleDateString("en-CA")]?.Status=="Posted",nx=SL[(i+1)%7];
+ done.hidden=posted||t<h;msg.textContent=posted||t>=h+3?(posted?"✅ Posted today. ":"Today’s slot has passed. ")+"Next: "+days[(i+1)%7]+" "+nx[1]+" at "+hr(nx[0]):t>=h?"🔔 Time to post your "+type+" now.":t>=h-2?"🎬 Time to make your "+type+". Post at "+hr(h)+".":"Today: "+type+". Start at "+hr(h-2)+", post at "+hr(h)+"."};
+tick();setInterval(tick,30000);card()})();
 (async()=>{db=await idb;if(!db)return;const q=db.transaction("p").objectStore("p").get("now");q.onsuccess=async()=>{const v=q.result;if(!v||media.length)return;for(const x of v.media)try{await add(x.file,x)}catch{}$("note").value=v.note||"";project=v.project||{};project.sent=[];delete project.directions;if(project.current)show(project.current);refreshFactory();draw()}})();
 </script></body></html>
