@@ -45,12 +45,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,.pick:focus-within{outl
 <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>
 <script>
 const $=i=>document.getElementById(i);let media=[],blob,busy=false,sample,downloads;
-(async()=>{if(window.claude){sample=await claude.use("sample");downloads=await claude.use("downloads")}})();
+const connect=async()=>{[sample,downloads]=await Promise.all(["sample","downloads"].map(async n=>{try{return await window.claude?.use(n)}catch{return null}}))};const linked=connect();
 const el=(t,p,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;p.append(e);return e};
 const once=(o,ev)=>new Promise((res,rej)=>{o.addEventListener(ev,res,{once:true});o.addEventListener("error",rej,{once:true})});
 let db,project={},tmr;
 const idb=new Promise(r=>{try{const q=indexedDB.open("2tt",1);q.onupgradeneeded=()=>q.result.createObjectStore("p");q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
-const persist=()=>{clearTimeout(tmr);tmr=setTimeout(async()=>{if(!(db=await idb))return;try{db.transaction("p","readwrite").objectStore("p").put({media:media.map(({file,text,secs,start,tags,rights,added})=>({file,text,secs,start,tags,rights,added})),note:$("note").value,project},"now")}catch{$("status").textContent="Autosave failed: this browser is out of space."}},400)};
+const persist=()=>{clearTimeout(tmr);tmr=setTimeout(async()=>{if(!(db=await idb))return;try{db.transaction("p","readwrite").objectStore("p").put({media:media.map(({file,text,secs,start,tags,rights,added})=>({file,text,secs,start,tags,rights,added})),note:$("note").value,project:{...project,sent:[]}},"now")}catch{$("status").textContent="Autosave failed: this browser is out of space."}},400)};
 async function add(f,old={}){const video=f.type.startsWith("video"),node=document.createElement(video?"video":"img");
  if(video){node.muted=node.playsInline=true;node.preload="auto"}
  const ready=once(node,video?"loadeddata":"load");node.src=URL.createObjectURL(f);if(video)node.load();await ready;
@@ -82,7 +82,7 @@ function apply(d){project.current=d;const src=project.sent||[];src.forEach((m,i)
  const o=[...new Set(d.order)].map(n=>src[n-1]).filter(m=>media.includes(m));media=[...o,...media.filter(m=>!o.includes(m))];show(d);draw();persist()}
 function choices(){const C=$("dirs");C.textContent="";(project.directions||[]).forEach(d=>{const b=el("button",C,d.name);b.className="small";b.onclick=()=>{apply(d);$("status").textContent=d.name+" applied. See Caption Studio for the words."}})}
 $("gen").onclick=async()=>{busy=true;draw();$("status").textContent="Looking at your media…";let msg;
- try{if(!sample)throw{message:"AI is not connected in this view. Open the page signed in to Claude."};const lim=await sample.limits();if(!lim.images)throw{message:"Image review is not available here."};
+ try{if(!sample){$("status").textContent="Connecting to Claude…";await linked;if(!sample)await connect()}if(!sample)throw{message:"AI is unavailable here. Open the artifact link while signed in to claude.ai, not a downloaded file"};const lim=await sample.limits();if(!lim.images)throw{message:"Image review is not available here."};
   const shots=[];for(const m of media){if(m.video){for(const q of[.15,.5,.85]){const sk=once(m.node,"seeked");m.node.currentTime=m.node.duration*q;await sk;const c=document.createElement("canvas");c.width=360;c.height=360*m.node.videoHeight/m.node.videoWidth;c.getContext("2d").drawImage(m.node,0,0,c.width,c.height);shots.push({m,b:await new Promise(r=>c.toBlob(r,"image/jpeg",.8))})}}else shots.push({m,b:m.thumb})}
   const sent=shots.slice(0,lim.images.maxCount||4);project.sent=[...new Set(sent.map(x=>x.m))];
   const p=await sample.json(`Plan Instagram Reels for Two Tone Tales (Adventures. Style. Smiles.). Dior is a male Pomsky, 4, one blue eye and one brown eye. Images in order belong to these file numbers (videos have several frames): ${sent.map(x=>project.sent.indexOf(x.m)+1)}. Objective: ${$("goal").value}. Idea: ${JSON.stringify($("idea").value)}. Calendar brief: ${JSON.stringify(brief)}. Owner's note: ${JSON.stringify($("note").value)}. Never invent activities, places or experiences. No false claims or engagement bait. Reply with JSON only: {"directions":[three of: Emotional storytelling, Luxury editorial, Entertaining and shareable, each {"name":"","order":[file numbers, best hook first],"texts":[on-screen text per file, by file number],"theme":"","caption":"hook first line, Dior's voice","voiceover":"","hashtags":"","cta":"","direction":"shot list, audio, growth objective"}]}`,{images:sent.map(x=>x.b)});
@@ -226,7 +226,7 @@ const F=el("div",panel);el("h2",F,"Reel Factory");const nav2=el("div",F);nav2.cl
 const open=k=>{for(const n in pane){pane[n].d.hidden=n!=k;pane[n].b.toggleAttribute("aria-current",n==k)}};
 ["Scripts","Captions","Batch export"].forEach(k=>{const b=el("button",nav2,k);b.className="small";b.onclick=()=>open(k);pane[k]={b,d:el("div",F)}});
 const S=pane.Scripts.d,C=pane.Captions.d,X=pane["Batch export"].d;
-const ai=async prompt=>{if(!sample)throw{message:"AI is not connected in this view"};return sample.json(prompt)};
+const ai=async prompt=>{await linked;if(!sample)throw{message:"AI is not connected in this view"};return sample.json(prompt)};
 const facts=()=>`Brand: Two Tone Tales, soft-luxury pet lifestyle. Dior is a male Pomsky, 4, one blue eye, one brown eye. Current reel idea: ${JSON.stringify($("idea").value)}. Owner's note: ${JSON.stringify($("note").value)}. On-screen text now: ${JSON.stringify(media.map(m=>m.text))}. Never invent activities, places, products or experiences. No false claims or engagement bait.`;
 const scripts=project.scripts??=[];
 const niche=el("input",el("label",S,"Niche"));niche.value="Pet lifestyle, fashion and travel with a two-eyed-color Pomsky";
@@ -266,10 +266,18 @@ function rate(){const t=hk.value.toLowerCase(),n=t.split(/\s+/).filter(Boolean).
  const v=Math.min(10,2+(cur?2.5:0)+(out?2:0)+(stop?2:n<=10?1:0)+(aud?1.5:0));
  score.textContent="Score: "+v+"/10. Curiosity: "+(cur?"Strong":"Medium")+". Outcome: "+(out?"Clear":"Weak")+". Scroll-stop: "+(stop?"Strong":"Medium")+". Audience: "+(aud?"Pet lovers":"General")+". Tip: "+(!out?"tell viewers what they’ll see or get.":!cur?"add a question or a reason to keep watching.":n>8?"shorten to 8 words or fewer.":!aud?"name your viewer, such as dog parents.":"test it and compare retention.")+" (A rule-of-thumb check, not a prediction.)"}
 hk.oninput=rate;rate();
+const boost=btn(root,"🚀 Boost this hook",async()=>{const mine=hk.value.trim();if(!mine)return;boost.disabled=true;better.textContent="Writing stronger hooks…";
+ const val=h=>{hk.value=h;rate();return parseFloat(score.textContent.slice(7))};const start=val(mine);let c=[],how="Written by AI from your hook.";
+ try{await linked;if(!sample)throw 0;c=await sample.json(`Rewrite this Reel hook 10 ways, keeping its meaning and topic: ${JSON.stringify(mine)}. Brand: soft-luxury pet account; Dior is a male Pomsky with one blue and one brown eye. Max 8 words each. Combine: curiosity (wait, which, why, notice, or a question), a viewer payoff (you, see, meet, watch), a scroll-stopper (wait, stop, POV, two, a number) and the audience (dog, pup, pet). Natural English, no invented events or false claims. JSON only: [""]`)}
+ catch{how="AI is unavailable, so these are general templates. Check they fit your footage.";c=["Wait, did you see this dog’s eyes?","Dog parents, which eye do you see first?","Stop: meet the pup with two-tone eyes","Wait till you meet this two-tone pup"]}
+ const top=c.map(h=>({h:String(h),v:val(String(h))})).filter(x=>x.v>start).sort((a,b)=>b.v-a.v).slice(0,3);val(mine);better.textContent="";
+ el("p",better,top.length?how:"No higher-scoring version this time. Press Boost to try again.");
+ top.forEach(x=>btn(better,x.v+"/10: "+x.h,()=>{val(x.h);if(media.length){media[0].text=x.h;draw();persist();$("status").textContent="Hook applied to your opening scene."}else $("status").textContent="Hook saved above. Add media, then press Use as opening text."}));boost.disabled=false});
+const better=el("div",root);const need=()=>boost.hidden=!hk.value.trim()||parseFloat(score.textContent.slice(7))>=10;new MutationObserver(need).observe(score,{childList:true});need();
 btn(root,"Use as opening text",()=>{if(!media.length)return $("status").textContent="Add media in 02 Media first.";media[0].text=hk.value;draw();persist()});
 el("h3",root,"Viral Hook Generator");const hooks=el("div",root);
 const showHooks=a=>{hooks.textContent="";a.forEach(h=>btn(hooks,h,()=>{hk.value=h;rate()}))};
-const gen5=btn(root,"⚡ Generate 5 viral hooks",async()=>{gen5.disabled=true;const topic=hk.value||$("idea").value;try{if(!sample)throw 0;const r=await sample.json(`Write 5 short Reel hooks (max 8 words) for a soft-luxury pet brand. Dior is a male Pomsky with one blue and one brown eye. Topic: ${JSON.stringify(topic)}. No invented events or claims. JSON only: ["",""]`);showHooks(r.slice(0,5))}catch{const w=topic.split(":")[0]||"this";showHooks(["Wait for "+w,"POV: you meet Dior","Which eye did you notice?","Dog parents, watch this","Two eyes. One "+w+"."])}gen5.disabled=false});
+const gen5=btn(root,"⚡ Generate 5 viral hooks",async()=>{gen5.disabled=true;const topic=hk.value||$("idea").value;try{await linked;if(!sample)throw 0;const r=await sample.json(`Write 5 short Reel hooks (max 8 words) for a soft-luxury pet brand. Dior is a male Pomsky with one blue and one brown eye. Topic: ${JSON.stringify(topic)}. No invented events or claims. JSON only: ["",""]`);showHooks(r.slice(0,5))}catch{const w=topic.split(":")[0]||"this";showHooks(["Wait for "+w,"POV: you meet Dior","Which eye did you notice?","Dog parents, watch this","Two eyes. One "+w+"."])}gen5.disabled=false});
 btn(root,"💡 Idea",()=>{const x=all[Math.floor(Math.random()*all.length)];q.value=x.t;find();res.querySelector("button")?.click()});
 el("h3",root,"Viral Reel Templates");let tpl="Story";
 const T=[["↔ Before vs after","high reach","Before the glow-up… and after"],["3️⃣ 3 things","saves and shares","3 things to know about Dior"],["🛑 Stop scrolling","viral format","Stop. Look at these eyes."],["🎯 Caption challenge","engagement","Caption this face"],["🎁 Favorite finds","list growth","Dior’s real everyday favorites"],["📊 Case study","authority","How we made this shot"]];
@@ -278,7 +286,7 @@ el("h3",root,"Retention Timeline, 15 seconds");const line=el("div",root);line.st
 const parts=[["Hook",2],["Problem",2],["Moment",5],["Result",3],["CTA",3]];parts.forEach(([n,t])=>{const d=el("div",line,n+" "+t+"s");d.style.cssText="flex:"+t+";background:var(--card);border-top:4px solid var(--tan);padding:4px 0;min-width:0"});
 el("h3",root,"Complete Reel Generator");const out=el("div",root);
 const full=btn(root,"🎬 Generate complete viral Reel",async()=>{full.disabled=true;out.textContent="Writing…";let r;
- try{if(!sample)throw 0;r=await sample.json(`Write a 15-second Reel for Two Tone Tales. Dior is a male Pomsky, one blue eye, one brown eye. Template: ${tpl}. Hook: ${JSON.stringify(hk.value)}. Idea: ${JSON.stringify($("idea").value)}. Owner's note: ${JSON.stringify($("note").value)}. Never invent events, products or before/after results. JSON only: {"hook":"","problem":"","moment":"","result":"","cta":"","caption":"","hashtags":"max 5"}`)}
+ try{await linked;if(!sample)throw 0;r=await sample.json(`Write a 15-second Reel for Two Tone Tales. Dior is a male Pomsky, one blue eye, one brown eye. Template: ${tpl}. Hook: ${JSON.stringify(hk.value)}. Idea: ${JSON.stringify($("idea").value)}. Owner's note: ${JSON.stringify($("note").value)}. Never invent events, products or before/after results. JSON only: {"hook":"","problem":"","moment":"","result":"","cta":"","caption":"","hashtags":"max 5"}`)}
  catch{r={hook:hk.value||"Two eyes, two tales",problem:"One look isn’t enough",moment:"Meet Dior",result:"Blue on one side, brown on the other",cta:"Which eye first?",caption:"Two tones, one tale. Love, Dior",hashtags:"#TwoToneTales #Pomsky #Heterochromia"}}
  out.textContent="";const keys=["hook","problem","moment","result","cta","caption","hashtags"],box={};keys.forEach(k=>{const t=el("textarea",el("label",out,k[0].toUpperCase()+k.slice(1)));t.rows=k=="caption"?3:1;t.value=r[k]||"";box[k]=t});
  btn(out,"Load into editor",()=>{if(!media.length)return $("status").textContent="Add media in 02 Media first.";const n=media.length;for(let i=n;i<5;i++)media.push({...media[i%n]});
@@ -297,7 +305,7 @@ const steps=[mk("",()=>go("cal")),mk("",()=>go("lib")),mk("",()=>go("reel")),mk(
 const mark=()=>{const ok=[!!brief,media.length>0,!!project.current,!!blob];["1 Plan","2 Media","3 Create","4 Export"].forEach((n,i)=>steps[i].textContent=(ok[i]?"✓ ":"")+n)};setInterval(mark,700);mark();
 const reel=$("reel"),tools=reel.firstElementChild;reel.append(tools);let d;[...tools.children].forEach(c=>{if(/^H[23]$/.test(c.tagName)){d=el("details",tools);el("summary",d,c.textContent);c.remove()}else if(d)d.append(c)});
 addEventListener("dragover",e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault()});
-addEventListener("drop",async e=>{const fs=[...e.dataTransfer.files];if(!fs.length)return;e.preventDefault();if(busy)return;for(const f of fs)if(/^(image|video)\//.test(f.type))try{await add(f)}catch{}draw();persist()});
+addEventListener("drop",async e=>{const fs=[...e.dataTransfer.files];if(!fs.length)return;e.preventDefault();if(busy)return;await load(fs)});
 nav.addEventListener("click",e=>{if(e.target.dataset.t)try{localStorage.setItem("tab",e.target.dataset.t)}catch{}});
 try{const t=localStorage.getItem("tab");if(W[t])go(t)}catch{}})();
 ;(()=>{const G=$("grow");G.textContent="";el("h2",G,"Growth Dashboard");
@@ -323,5 +331,48 @@ rest.textContent="";if(!rows.length)return el("p",rest,"No numbers for this peri
 el("h3",rest,"Top posts by saves and shares");const score=r=>(+r.Saves||0)+(+r.Shares||0),max=Math.max(1,...rows.map(score));[...rows].sort((x,y)=>score(y)-score(x)).slice(0,5).forEach(r=>{el("div",rest,us(r.date)+" "+(r.title||"")+": "+score(r));el("div",rest).style.cssText="height:8px;background:var(--tan);width:"+score(r)/max*100+"%"});
 if(s=="log"){el("h3",rest,"Saves and shares by pillar");const P2={};rows.forEach(r=>P2[r.pillar]=(P2[r.pillar]||0)+score(r));Object.entries(P2).sort((x,y)=>y[1]-x[1]).forEach(([k,v])=>el("div",rest,k+": "+v))}};
 per.onchange=src.onchange=()=>growth();const open1=el("button",$("theme").parentNode,"Open dashboard");open1.className="small";$("theme").after(open1);open1.onclick=()=>{per.value="2027-"+String($("mo").value).padStart(2,"0");src.value="log";go("grow")};growth()})();
+let load;
+;(()=>{const mk=(box,n,f)=>{const b=el("button",box,n);b.className="small";b.style.margin="3px";b.onclick=f;return b};
+const planIn=$("cal").querySelector("input[type=file]"),spots=[$("files"),planIn].map(i=>{const w=document.createElement("div");i.closest("label").after(w);const m=el("div",w);m.setAttribute("role","status");return{m,s:el("div",w)}});
+const say=t=>spots.forEach(x=>x.m.textContent=t);
+load=async(files,tags)=>{const good=[],bad=[];for(const [i,f] of files.entries()){say("Loading "+(i+1)+" of "+files.length+": "+f.name);const before=media.length;
+ try{if(!/^(image|video)\//.test(f.type))throw 0;let late=false;const job=add(f,tags?{tags}:{}).then(()=>{if(late)media.splice(media.findIndex(m=>m.file===f),1)});await Promise.race([job,new Promise((_,r)=>setTimeout(()=>{late=true;r()},25000))]);if(media.length>before)good.push(f.name)}catch{bad.push(f.name)}}
+ draw();persist();say((good.length?"✅ Uploaded: "+good.join(", ")+". ":"")+(bad.length?"❌ Failed to load: "+bad.join(", ")+". Try a JPG, PNG or MP4 (H.264) copy.":""));if(good.length)suggest()};
+$("files").onchange=async e=>{await load([...e.target.files]);e.target.value=""};planIn.onchange=async()=>{await load([...planIn.files],us($("day").value));planIn.value=""};
+const all=Object.keys(P).flatMap(c=>ideas(c).map(t=>({c,t})));
+const paintIdeas=(list,how)=>spots.forEach(({s})=>{s.textContent="";el("h3",s,"Reel ideas for your media");el("p",s,how);list.forEach(x=>{const d=el("div",s);d.className="row";const b=el("div",d);el("b",b,x.t);el("div",b,"Hook: "+x.hook);
+ const apply=()=>{if(!media.length)return false;$("cat").value=x.c;list_(x);brief="Reel idea: "+x.t;media[0].text=x.hook;const n=media.at(-1);if(media.length>1)n.text=x.cta;project.current={theme:x.t,caption:x.caption,hashtags:x.hashtags,cta:x.cta};project.full=[x.caption,x.cta,x.hashtags].join("\n\n");show(project.current);refreshFactory();draw();persist();go("reel");return true};
+ mk(b,"Preview",()=>{if(apply())$("live").scrollIntoView({behavior:"smooth"})});mk(b,"⬇ Make and download MP4",()=>{if(apply()){$("make").scrollIntoView({behavior:"smooth"});$("make").click()}})})});
+const list_=x=>{$("cat").dispatchEvent(new Event("change"));$("idea").value=x.t};
+const extras=x=>({hook:x.t.split(":")[0],cta:"Which eye did you notice first?",caption:x.t.split(":")[0]+". Love, Dior",hashtags:"#TwoToneTales #Pomsky #PomskyLife #Heterochromia #DogReels",...x});
+async function suggest(){if(!media.length)return say("Add a photo or video first.");spots.forEach(x=>x.s.textContent="Matching ideas to your media…");
+ try{await linked;if(!sample)await connect();const lim=sample&&await sample.limits();if(!lim?.images)throw 0;const sent=media.slice(-(lim.images.maxCount||4));
+  const r=await sample.json(`Two Tone Tales is a soft-luxury pet brand (Adventures. Style. Smiles.). Dior is a male Pomsky with one blue and one brown eye. Pick the 3 ideas from this numbered list that the attached images truly support: ${all.map((x,i)=>i+" "+x.t).join("; ")}. Invent nothing. JSON only: [{"n":0,"hook":"","caption":"","cta":"","hashtags":"max 5"}]`,{images:sent.map(m=>m.thumb)});
+  const got=r.filter(x=>all[x.n]).map(x=>extras({...x,...all[x.n]}));if(!got.length)throw 0;paintIdeas(got,"Matched by AI to what’s in your files.")}
+ catch{const words=($("note").value+" "+media.map(m=>m.name+" "+m.tags).join(" ")).toLowerCase().match(/[a-z]{4,}/g)||[];const rank=x=>words.filter(w=>(x.c+" "+x.t).toLowerCase().includes(w)).length+(x.c=="Eyes and smile"?.5:0);
+  paintIdeas([...all].sort((a,b)=>rank(b)-rank(a)).slice(0,3).map(extras),"AI couldn’t review the images, so these come from your notes, tags and file names. Check they fit.")}}
+spots.forEach(({m})=>mk(m.parentNode,"✨ Suggest ideas",suggest));
+const bar=document.createElement("div");bar.className="bar";nav.after(bar);const note=el("p",bar);note.style.cssText="width:100%;text-align:center;margin:0";note.setAttribute("role","status");
+const snap=()=>({media:media.map(({file,text,secs,start,tags,rights,added})=>({file,text,secs,start,tags,rights:{...rights},added})),note:$("note").value,brief,project:JSON.parse(JSON.stringify({...project,sent:[]}))});
+const tx=async(mode,fn)=>{db=await idb;const t=db.transaction("p",mode),q=fn(t.objectStore("p"));await new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=t.onabort=no});return q?.result};
+const restore=async v=>{busy=true;media.length=0;blob=null;["dirs","board"].forEach(i=>$(i).textContent="");$("out").hidden=$("save").hidden=true;$("out").removeAttribute("src");spots.forEach(x=>x.m.textContent=x.s.textContent="");const lost=[];
+ for(const x of v.media)try{await add(x.file,x)}catch{lost.push(x.file.name)}
+ $("note").value=v.note;brief=v.brief||"";project=v.project||{};project.sent=[];delete project.directions;if(project.current)show(project.current);refreshFactory();busy=false;draw();persist();return lost};
+let undo,timer;const un=mk(bar,"Undo",async()=>{if(busy||!undo)return;const v=undo;undo=null;clearTimeout(timer);un.hidden=true;const lost=await restore(v);note.textContent=lost.length?"Restored, except "+lost.join(", ")+".":"Restored."});un.hidden=true;
+const offer=v=>{undo=v;un.hidden=false;clearTimeout(timer);timer=setTimeout(()=>{undo=null;un.hidden=true},30000)};
+const name=el("input",bar);name.placeholder="Reel name";name.ariaLabel="Reel name";name.style.width="min(100%,200px)";
+const list=el("select",bar);list.ariaLabel="Saved Reels";list.style.width="min(100%,200px)";
+const refresh=async(pick="")=>{try{const keys=await tx("readonly",st=>st.getAllKeys());list.textContent="";el("option",list,"Saved Reels…").value="";keys.filter(k=>k.startsWith("s:")).forEach(k=>el("option",list,k.slice(2)).value=k);list.value=pick}catch{}};
+let again="";const twice=(key,msg)=>{if(again==key){again="";return true}again=key;note.textContent=msg;return false};
+mk(bar,"💾 Save Reel",async()=>{if(busy)return;const n=name.value.trim();if(!n)return note.textContent="Type a Reel name first.";const k="s:"+n;
+ try{const keys=await tx("readonly",st=>st.getAllKeys());if(keys.includes(k)&&!twice("save"+k,"“"+n+"” already exists. Press Save Reel again to replace it."))return;
+  const v=snap();await tx("readwrite",st=>{st.put(v,k);return st.put(v,"now")});await refresh(k);note.textContent="✅ Saved “"+n+"” on this device."}catch{note.textContent="❌ Not saved. This browser is out of space or blocks storage."}});
+mk(bar,"Open",async()=>{if(busy)return;const k=list.value;if(!k)return note.textContent="Choose a saved Reel first.";
+ try{const v=await tx("readonly",st=>st.get(k)),before=snap(),lost=await restore(v);offer(before);name.value=k.slice(2);note.textContent="Opened “"+name.value+"”."+(lost.length?" These files didn’t load: "+lost.join(", ")+".":"")+" Undo is available for 30 seconds."}catch{busy=false;note.textContent="❌ That Reel couldn’t be opened."}});
+mk(bar,"Delete saved",async()=>{const k=list.value;if(!k)return note.textContent="Choose a saved Reel first.";if(!twice("del"+k,"Press Delete saved again to remove “"+k.slice(2)+"” for good."))return;try{await tx("readwrite",st=>st.delete(k));await refresh();note.textContent="Saved Reel deleted."}catch{note.textContent="❌ Not deleted. Try again."}});
+const rs=mk(bar,"＋ Start new Reel",()=>{yes.hidden=no.hidden=false;rs.hidden=true;note.textContent="This removes your uploads and captions from the current Reel. Save it first to keep it. You can undo for 30 seconds."});
+const done2=()=>{yes.hidden=no.hidden=true;rs.hidden=false};
+const yes=mk(bar,"Delete and start new",async()=>{if(busy)return note.textContent="Wait for the current job to finish.";const before=snap();done2();await restore({media:[],note:"",project:{}});offer(before);name.value="";list.value="";note.textContent="New Reel started. Press Undo within 30 seconds to bring the last one back."});
+const no=mk(bar,"Cancel",()=>{done2();note.textContent=""});done2();refresh()})();
 (async()=>{db=await idb;if(!db)return;const q=db.transaction("p").objectStore("p").get("now");q.onsuccess=async()=>{const v=q.result;if(!v||media.length)return;for(const x of v.media)try{await add(x.file,x)}catch{}$("note").value=v.note||"";project=v.project||{};project.sent=[];delete project.directions;if(project.current)show(project.current);refreshFactory();draw()}})();
 </script></body></html>
