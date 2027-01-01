@@ -63,8 +63,10 @@ async function add(f,old={}){const video=f.type.startsWith("video"),node=documen
  const ready=once(node,video?"loadeddata":"load");node.src=URL.createObjectURL(f);if(video)node.load();await ready;
  const w=node.videoWidth||node.naturalWidth,h=node.videoHeight||node.naturalHeight,c=document.createElement("canvas");
  c.width=360;c.height=360*h/w;c.getContext("2d").drawImage(node,0,0,c.width,c.height);
- const thumb=await new Promise(r=>c.toBlob(r,"image/jpeg",.8));
- media.push({text:"",secs:video?Math.min(5,Math.ceil(node.duration)||5):3,start:0,tags:"",rights:{},added:new Date().toISOString().slice(0,10),...old,file:f,name:f.name,video,node,thumb,src:URL.createObjectURL(thumb)})}
+ const shot=()=>new Promise(r=>c.toBlob(r,"image/jpeg",.85));const frames=[];
+ if(video&&isFinite(node.duration)){for(const q of[.2,.5,.8]){const sk=once(node,"seeked");node.currentTime=node.duration*q;await sk;c.getContext("2d").drawImage(node,0,0,c.width,c.height);frames.push(await shot())}}else frames.push(await shot());
+ const thumb=frames[frames.length>>1];
+ media.push({text:"",secs:video?Math.min(5,Math.ceil(node.duration)||5):3,start:0,tags:"",rights:{},added:new Date().toISOString().slice(0,10),...old,file:f,name:f.name,video,node,thumb,frames,src:URL.createObjectURL(thumb)})}
 $("files").onchange=async e=>{for(const f of e.target.files)try{await add(f)}catch{$("status").textContent=f.name+" couldn’t be opened. Try a JPG, PNG or MP4 copy."}e.target.value="";draw();persist()};
 function draw(){const L=$("list"),B=$("board");L.textContent="";
  media.forEach((m,i)=>{const r=el("div",L);r.className="row";r.draggable=!busy;r.ondragstart=e=>e.dataTransfer.setData("text",i);r.ondragover=e=>e.preventDefault();r.ondrop=e=>{e.preventDefault();const from=e.dataTransfer.getData("text");if(from!==""&&media[from]){media.splice(i,0,...media.splice(+from,1));draw();persist()}};el("img",r).src=m.src;const d=el("div",r);el("div",d,(i==0?"Hook":i==media.length-1?"Call to action":["Moment","Story","Reaction"][(i-1)%3])+": "+m.name);
@@ -105,20 +107,20 @@ function draw1(m,text,p){const c=$("cv").getContext("2d"),n=m.node,w=n.videoWidt
  for(const word of text.split(" ")){const t=(lines.at(-1)+" "+word).trim();if(c.measureText(t).width>900&&lines.at(-1))lines.push(word);else lines[lines.length-1]=t}
  c.globalAlpha=$("fade").checked?Math.min(1,p*m.secs):1;lines.forEach((l,i)=>{const y=1400+i*86,W=c.measureText(l).width+40;c.fillStyle=$("hi")?.checked?"#e8c27a":$("accent").value;c.fillRect(540-W/2,y-64,W,86);c.fillStyle=$("hi")?.checked||$("accent").value=="#f4ede6"?"#4a4a4a":"#fff";c.fillText(l,540,y,1040)});c.globalAlpha=1}
 const save=()=>downloads?downloads.save({filename:"two-tone-tales-reel.mp4",data:blob}).then(()=>$("vstatus").textContent="Saved. Watch it once before posting.").catch(()=>$("vstatus").textContent="Not saved yet. Press Save it again."):($("vstatus").textContent="Downloading isn’t available in this view. Open the page from your Claude account.");
-async function render(){const W=1080,H=1920,cv=$("cv"),f=$("music").files[0],vo=$("voice").files[0],total=media.reduce((t,m)=>t+m.secs,0)+($("end").checked?2:0);
+async function render(){const W=1080,H=1920,cv=$("cv"),f=$("music").files[0],vo=$("voice").files[0],ev=$("end").checked?endVoice:null,endSecs=$("end").checked?await endLength():0,total=media.reduce((t,m)=>t+m.secs,0)+endSecs;
  const vc={codec:"avc1.640028",width:W,height:H,bitrate:8e6,framerate:30},ac={codec:"mp4a.40.2",sampleRate:48000,numberOfChannels:2,bitrate:128000};
  if(!window.VideoEncoder||!window.Mp4Muxer||!(await VideoEncoder.isConfigSupported(vc)).supported)throw new Error("This browser can’t make H.264 video. Try a current Chrome or Safari.");
- const sound=f||vo||media.some(m=>m.video&&+$("cvol").value);const audio=sound&&window.AudioEncoder&&(await AudioEncoder.isConfigSupported(ac)).supported;
+ const sound=f||vo||ev||media.some(m=>m.video&&+$("cvol").value);const audio=sound&&window.AudioEncoder&&(await AudioEncoder.isConfigSupported(ac)).supported;
  const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:"avc",width:W,height:H,frameRate:30},...(audio&&{audio:{codec:"aac",sampleRate:48000,numberOfChannels:2}}),fastStart:"in-memory"});
  let err;const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>err=e});ve.configure(vc);let n=0;
  const push=async()=>{const fr=new VideoFrame(cv,{timestamp:Math.round(n*1e6/30),duration:33333});ve.encode(fr,{keyFrame:n%60==0});fr.close();n++;
   while(ve.encodeQueueSize>8)await new Promise(r=>setTimeout(r,10));if(err)throw err;if(n%15==0)$("vstatus").textContent="Making your Reel: "+Math.round(n/total/30*100)+"%"};
  for(const m of media){const len=m.secs*30;for(let i=0;i<len;i++){if(m.video){m.node.pause();const sk=once(m.node,"seeked");m.node.currentTime=((m.start||0)+i/30)%(m.node.duration||m.secs);await sk}paint(m,m.text,i/len);await push()}}
- if($("end").checked){const c=cv.getContext("2d"),l=$("logo");c.fillStyle="#f4ede6";c.fillRect(0,0,W,H);const h=960*l.naturalHeight/l.naturalWidth;c.drawImage(l,60,(H-h)/2,960,h);for(let i=0;i<60;i++)await push()}
+ if($("end").checked){const c=cv.getContext("2d"),l=$("logo");c.fillStyle="#f4ede6";c.fillRect(0,0,W,H);const h=960*l.naturalHeight/l.naturalWidth;c.drawImage(l,60,(H-h)/2,960,h);for(let i=0;i<Math.round(endSecs*30);i++)await push()}
  await ve.flush();ve.close();
  if(audio){const off=new OfflineAudioContext(2,Math.ceil(48000*total),48000);
   const track=async(file,vol,at,from,dur,loop,fade)=>{let data;try{data=await off.decodeAudioData(await file.arrayBuffer())}catch{return}const src=off.createBufferSource(),g=off.createGain();src.buffer=data;src.loop=loop;g.gain.setValueAtTime(fade?0:vol,at);if(fade){g.gain.linearRampToValueAtTime(vol,at+1);g.gain.setValueAtTime(vol,Math.max(at+1,at+dur-1));g.gain.linearRampToValueAtTime(0,at+dur)}src.connect(g).connect(off.destination);src.start(at,from);src.stop(at+dur)};
-  if(f)await track(f,+$("mvol").value,0,0,total,true,true);if(vo)await track(vo,1,0,0,total,false,false);
+  if(f)await track(f,+$("mvol").value,0,0,total,true,true);if(vo)await track(vo,1,0,0,total,false,false);if(ev)await track(ev,1,total-endSecs+.2,0,endSecs-.2,false,false);
   let at=0;for(const m of media){if(m.video&&+$("cvol").value)await track(m.file,+$("cvol").value,at,m.start||0,m.secs,false,false);at+=m.secs}const buf=await off.startRendering();
   const ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:e=>err=e});ae.configure(ac);
   for(let p=0;p<buf.length;p+=4800){const len=Math.min(4800,buf.length-p),d=new Float32Array(len*2);d.set(buf.getChannelData(0).subarray(p,p+len));d.set(buf.getChannelData(1).subarray(p,p+len),len);
@@ -138,7 +140,7 @@ Object.keys(P).forEach(c=>el("option",$("cat"),c));$("cat").onchange=()=>list();
 $("done").onclick=()=>{const v=$("idea").value;if(!done.includes(v))done.push(v);try{localStorage.setItem("done",JSON.stringify(done))}catch{}list($("idea").selectedIndex)};
 $("next").onclick=()=>{const s=$("idea");s.selectedIndex=(s.selectedIndex+1)%s.length};
 let hn=0;$("hook").onclick=()=>{if(!media.length){$("prog").textContent="Load media first, then suggest a hook.";return}const t=$("idea").value.split(":")[0];media[0].text=["Wait for it: "+t,"POV: "+t,"Two eyes, one mission","Tell me you see it too","Dior has something to show you"][hn++%5];draw()};
-$("prev").onclick=async()=>{if(busy||!media.length)return;busy=true;draw();for(const m of media){if(m.video){m.node.currentTime=m.start||0;await m.node.play().catch(()=>{})}const end=performance.now()+m.secs*1000;while(performance.now()<end){paint(m,m.text,1-(end-performance.now())/(m.secs*1000));await new Promise(r=>setTimeout(r,33))}if(m.video)m.node.pause()}busy=false;draw()};
+$("prev").onclick=async()=>{if(busy||!media.length)return;busy=true;draw();for(const m of media){if(m.video){m.node.currentTime=m.start||0;await m.node.play().catch(()=>{})}const end=performance.now()+m.secs*1000;while(performance.now()<end){paint(m,m.text,1-(end-performance.now())/(m.secs*1000));await new Promise(r=>setTimeout(r,33))}if(m.video)m.node.pause()}if($("end").checked){const c=$("cv").getContext("2d"),l=$("logo"),h=960*l.naturalHeight/l.naturalWidth;c.fillStyle="#f4ede6";c.fillRect(0,0,1080,1920);c.drawImage(l,60,(1920-h)/2,960,h);const secs=await endLength();if(endVoice)new Audio(URL.createObjectURL(endVoice)).play().catch(()=>{});await new Promise(r=>setTimeout(r,secs*1000))}busy=false;draw()};
 
 let brief="",log={};const D=JSON.parse($("caldata").textContent);try{log=JSON.parse(localStorage.getItem("log"))||{}}catch{}
 let tab=t=>{["reel","studio","cal"].forEach(i=>$(i).hidden=i!=t);document.querySelectorAll("nav button").forEach(b=>b.toggleAttribute("aria-current",b.dataset.t==t))};
@@ -169,7 +171,7 @@ $("cal").append(ideaS);const cs=el("details",$("cal"));el("summary",cs,"01 Conte
 const np=$("note").closest("p");lib.append(mediaS);boardS.prepend(np);
 boardS.querySelector("h2").insertAdjacentHTML("afterend",'<label>Objective<select id="goal">'+["Storytelling","Fashion","Humor","Lifestyle","Travel","Product or UGC","Partnership"].map(x=>"<option>"+x+"</option>").join("")+"</select></label>");
 $("status").after(Object.assign(document.createElement("div"),{id:"dirs"}));new MutationObserver(()=>($("cap").hidden?$("dirs").parentNode:cap).append($("board"))).observe(cap,{attributes:true,attributeFilter:["hidden"]});
-mediaS.insertAdjacentHTML("beforeend",'<label>Voiceover file (optional)<input id="voice" type="file" accept="audio/*"></label>');
+mediaS.insertAdjacentHTML("beforeend",'<label>Narration over the whole Reel (optional, starts at the beginning)<input id="voice" type="file" accept="audio/*"></label>');
 prod.insertAdjacentHTML("beforeend",'<label>Music volume <input id="mvol" type="range" min="0" max="1" step=".05" value=".5"></label><label>Original clip sound <input id="cvol" type="range" min="0" max="1" step=".05" value="1"></label><p>Set a slider to zero to mute. Preview is silent; listen to the exported video.</p>');
 prod.append($("make"),$("save"),$("make").parentNode===prod?$("vstatus"):$("vstatus"),$("out"));el("h3",prod,"Export history");el("ul",prod).id="hist";hist();
 const G=el("div",grow);function growth(){G.textContent="";const P={};D.c.forEach(r=>{const l=log[r[0]];if(!l)return;const p=P[r[3]]??={n:0,Reach:0,Shares:0,Saves:0,Comments:0,Follows:0,"Revenue or inquiries":0};if(l.Status=="Posted")p.n++;Object.keys(p).slice(1).forEach(k=>p[k]+=+String(l[k]||0).replace(/[$,]/g,"")||0)});
@@ -346,7 +348,7 @@ const planIn=$("cal").querySelector("input[type=file]"),spots=[$("files"),planIn
 const say=t=>spots.forEach(x=>x.m.textContent=t);
 load=async(files,tags)=>{const good=[],bad=[];for(const [i,f] of files.entries()){say("Loading "+(i+1)+" of "+files.length+": "+f.name);const before=media.length;
  try{if(!/^(image|video)\//.test(f.type))throw 0;let late=false;const job=add(f,tags?{tags}:{}).then(()=>{if(late)media.splice(media.findIndex(m=>m.file===f),1)});await Promise.race([job,new Promise((_,r)=>setTimeout(()=>{late=true;r()},25000))]);if(media.length>before)good.push(f.name)}catch{bad.push(f.name)}}
- draw();persist();say((good.length?"✅ Uploaded: "+good.join(", ")+". ":"")+(bad.length?"❌ Failed to load: "+bad.join(", ")+". Try a JPG, PNG or MP4 (H.264) copy.":""));if(good.length)suggest()};
+ draw();persist();say((good.length?"✅ Uploaded: "+good.join(", ")+". ":"")+(bad.length?"❌ Failed to load: "+bad.join(", ")+". Try a JPG, PNG or MP4 (H.264) copy.":""))};
 $("files").onchange=async e=>{await load([...e.target.files]);e.target.value=""};planIn.onchange=async()=>{await load([...planIn.files],us($("day").value));planIn.value=""};
 const all=Object.keys(P).flatMap(c=>ideas(c).map(t=>({c,t})));
 const paintIdeas=(list,how)=>spots.forEach(({s})=>{s.textContent="";el("h3",s,"Reel ideas for your media");el("p",s,how);list.forEach(x=>{const d=el("div",s);d.className="row";const b=el("div",d);el("b",b,x.t);el("div",b,"Hook: "+x.hook);
@@ -354,13 +356,19 @@ const paintIdeas=(list,how)=>spots.forEach(({s})=>{s.textContent="";el("h3",s,"R
  mk(b,"Preview",()=>{if(apply())$("live").scrollIntoView({behavior:"smooth"})});mk(b,"⬇ Make and download MP4",()=>{if(apply()){$("make").scrollIntoView({behavior:"smooth"});$("make").click()}})})});
 const list_=x=>{$("cat").dispatchEvent(new Event("change"));$("idea").value=x.t};
 const extras=x=>({hook:x.t.split(":")[0],cta:"Which eye did you notice first?",caption:x.t.split(":")[0]+". Love, Dior",hashtags:"#TwoToneTales #Pomsky #PomskyLife #Heterochromia #DogReels",...x});
-async function suggest(){if(!media.length)return say("Add a photo or video first.");spots.forEach(x=>x.s.textContent="Matching ideas to your media…");
- try{await linked;if(!sample)await connect();const lim=sample&&await sample.limits();if(!lim?.images)throw 0;const sent=media.slice(-(lim.images.maxCount||4));
-  const r=await sample.json(`Two Tone Tales is a soft-luxury pet brand (Adventures. Style. Smiles.). Dior is a male Pomsky with one blue and one brown eye. Pick the 3 ideas from this numbered list that the attached images truly support: ${all.map((x,i)=>i+" "+x.t).join("; ")}. Invent nothing. JSON only: [{"n":0,"hook":"","caption":"","cta":"","hashtags":"max 5"}]`,{images:sent.map(m=>m.thumb)});
-  const got=r.filter(x=>all[x.n]).map(x=>extras({...x,...all[x.n]}));if(!got.length)throw 0;paintIdeas(got,"Matched by AI to what’s in your files.")}
- catch{const words=($("note").value+" "+media.map(m=>m.name+" "+m.tags).join(" ")).toLowerCase().match(/[a-z]{4,}/g)||[];const rank=x=>words.filter(w=>(x.c+" "+x.t).toLowerCase().includes(w)).length+(x.c=="Eyes and smile"?.5:0);
-  paintIdeas([...all].sort((a,b)=>rank(b)-rank(a)).slice(0,3).map(extras),"AI couldn’t review the images, so these come from your notes, tags and file names. Check they fit.")}}
-spots.forEach(({m})=>mk(m.parentNode,"✨ Suggest ideas",suggest));
+const WHY={no_ai:"AI isn’t connected in this view. Open the link in Chrome or Safari, signed in to claude.ai",not_granted:"AI permission was declined. Reload and choose Allow",sampling_disabled:"AI is turned off for this account",rate_limited:"Usage limit reached. Try again later",session_expired:"Please sign in again",images_unavailable:"This view can’t send images",invalid_json:"The AI answer was garbled. Tap Try again",upstream_error:"Connection problem. Tap Try again"};
+async function suggest(auto){if(!media.length)return say("Add a photo or video first.");spots.forEach(x=>x.s.textContent="AI is looking at your media…");$("status").textContent="AI is looking at your media…";
+ let how,got,why;try{await linked;if(!sample)await connect();if(!sample)throw{code:"no_ai"};const lim=await sample.limits().catch(()=>({}));
+  const pool=[];for(let k=0;k<3;k++)media.forEach(m=>m.frames?.[k]&&pool.push(m.frames[k]));const imgs=lim.images?pool.slice(0,lim.images.maxCount):[];const note=$("note").value.trim();
+  if(!imgs.length&&!note)throw{code:"images_unavailable"};
+  const r=await sample.json(`Two Tone Tales is a soft-luxury pet brand (Adventures. Style. Smiles.). Dior is a male Pomsky with one blue and one brown eye. ${imgs.length?"The attached images are frames from the owner’s uploaded files. Base every idea on what you actually see.":"You cannot see the files; rely only on the owner’s note."} Owner’s note: ${JSON.stringify(note)}. Objective: ${$("goal")?.value}. Choose the 3 best-fitting ideas from this numbered list and write each for this footage: ${all.map((x,i)=>i+" "+x.t).join("; ")}. Invent no events or products. Reply with only a JSON array, best first: [{"n":0,"hook":"max 8 words","caption":"","cta":"","hashtags":"max 5"}]`,imgs.length?{images:imgs}:undefined);
+  got=(Array.isArray(r)?r:[]).filter(x=>all[x.n]).map(x=>extras({...x,...all[x.n]}));if(!got.length)throw{code:"invalid_json"};how=imgs.length?"Written by AI after looking at your footage.":"Written by AI from your note only. It did not see the footage."}
+ catch(e){why=WHY[e?.code]||e?.code||"Something went wrong";const words=($("note").value+" "+media.map(m=>m.name+" "+m.tags).join(" ")).toLowerCase().match(/[a-z]{4,}/g)||[];const rank=x=>words.filter(w=>(x.c+" "+x.t).toLowerCase().includes(w)).length+(x.c=="Eyes and smile"?.5:0);
+  got=[...all].sort((a,b)=>rank(b)-rank(a)).slice(0,3).map(extras);how="Not AI-reviewed. "+why+"."}
+ paintIdeas(got,how);spots.forEach(({s})=>mk(s,"↻ Try AI again",()=>suggest(true)));
+ if(auto){if(why)basic();else spots[0].s.querySelector(".row button")?.click();persist()}$("status").textContent=how}
+window.suggestIdeas=suggest;
+spots.forEach(({m})=>mk(m.parentNode,"✨ Suggest ideas",()=>suggest()));
 const bar=document.createElement("div");bar.className="bar";nav.after(bar);const note=el("p",bar);note.style.cssText="width:100%;text-align:center;margin:0";note.setAttribute("role","status");
 const snap=()=>({media:media.map(({file,text,secs,start,tags,rights,added})=>({file,text,secs,start,tags,rights:{...rights},added})),note:$("note").value,brief,project:JSON.parse(JSON.stringify({...project,sent:[]}))});
 const tx=async(mode,fn)=>{db=await idb;const t=db.transaction("p",mode),q=fn(t.objectStore("p"));await new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=t.onabort=no});return q?.result};
@@ -392,7 +400,7 @@ const gallery=()=>gals.forEach(({p,g,v})=>{g.className="gal";g.textContent=v.tex
 const prior=draw;draw=()=>{prior();gallery()};gallery();
 $("goal").onchange=()=>{if(!media.length)return $("status").textContent="Add a photo or video first, then pick an objective.";basic();persist();$("status").textContent=$("goal").value+" draft applied. Edit it below, or press Generate storyboard."};
 $("gen").addEventListener("click",()=>setTimeout(()=>$("dirs").scrollIntoView({behavior:"smooth"}),600));
-const ai=el("p",$("goal").closest("section"),"AI: checking…");$("goal").closest("label").before(ai);linked.then(()=>ai.textContent=sample?"AI: connected":"Built-in drafting is on: your Reel is written from your note and objective. AI photo review is off in this view.")})();
+const ai=el("p",$("goal").closest("section"),"AI: checking…");$("goal").closest("label").before(ai);const chk=el("button",$("goal").closest("section"),"Check AI");chk.className="small";ai.after(chk);chk.onclick=async()=>{ai.textContent="Checking AI…";await linked;if(!sample)await connect();if(!sample)return ai.textContent="❌ AI isn’t connected in this view. Open the link in Chrome or Safari, signed in to claude.ai.";try{const l=await sample.limits();await sample("Reply with the word ready.",{cache:false});ai.textContent=l.images?"✅ AI works and can look at your footage.":"⚠️ AI works here but can’t see images. Add a note, or try a desktop browser."}catch(e){ai.textContent="❌ AI failed: "+(e?.code||"unknown")+". "+(e?.code=="not_granted"?"Reload and choose Allow.":"Try again shortly.")}};linked.then(()=>ai.textContent=sample?"AI: connected":"Built-in drafting is on: your Reel is written from your note and objective. AI photo review is off in this view.")})();
 
 ;(()=>{const B=(box,n,f,c="small")=>{const b=el("button",box,n);b.className=c;b.style.margin="3px";b.onclick=f;return b};
 $("reel").append($("prevbox"));
@@ -403,7 +411,7 @@ B(ready,"Copy caption",()=>{const c=project.current||{};navigator.clipboard.writ
 const ig=el("a",ready,"Open Instagram");ig.href="https://instagram.com/twotonetales_";ig.target="_blank";ig.rel="noopener";ig.className="pick";
 const card=()=>{const c=project.current;ready.hidden=!c||!media.length;if(c)sum.textContent="Opening text: "+(media[0]?.text||"")+"\nCaption: "+c.caption+"\n"+c.hashtags};
 const prior=draw;draw=()=>{prior();card()};
-const auto=async()=>{if(!media.length||busy)return;go("reel");if(media.length==1&&media[0].video)media[0].secs=Math.max(3,Math.min(15,Math.ceil(media[0].node.duration)||7));await linked;if(sample){$("gen").click()}else{basic();persist();$("status").textContent="Reel drafted. Check it, then create and download."}ready.scrollIntoView({behavior:"smooth"})};
+const auto=async()=>{if(!media.length||busy)return;go("reel");if(media.length==1&&media[0].video)media[0].secs=Math.max(3,Math.min(15,Math.ceil(media[0].node.duration)||7));await suggestIdeas(true);const said=$("status").textContent;draw();$("status").textContent=said;ready.scrollIntoView({behavior:"smooth"})};
 const L=load;load=async(fs,tags)=>{const n=media.length;await L(fs,tags);if(media.length>n)await auto()};
 B($("dirs").parentNode,"⚡ Create my whole Reel",auto,"");
 // daily plan
@@ -430,5 +438,52 @@ const done=B(bar,"✓ Mark posted",()=>{const d=new Date().toLocaleDateString("e
 const tick=()=>{const n=new Date(),i=n.getDay(),[h,type]=SL[i],t=n.getHours()+n.getMinutes()/60,posted=log[n.toLocaleDateString("en-CA")]?.Status=="Posted",nx=SL[(i+1)%7];
  done.hidden=posted||t<h;msg.textContent=posted||t>=h+3?(posted?"✅ Posted today. ":"Today’s slot has passed. ")+"Next: "+days[(i+1)%7]+" "+nx[1]+" at "+hr(nx[0]):t>=h?"🔔 Time to post your "+type+" now.":t>=h-2?"🎬 Time to make your "+type+". Post at "+hr(h)+".":"Today: "+type+". Start at "+hr(h-2)+", post at "+hr(h)+"."};
 tick();setInterval(tick,30000);card()})();
+;(()=>{const d=el("details",$("cal"));$("cal").querySelector(":scope>h2").after(d);d.open=true;el("summary",d,"Automate 3 posts a day: Reel, carousel, Story");el("p",d,"Daily test times: Story 9:00 AM, carousel 12:00 PM, Reel 6:00 PM (your device’s time).");let t={};try{t=JSON.parse(localStorage.getItem("auto3"))||{}}catch{}
+["Once: make @twotonetales_ a public professional account and link the Facebook page in Meta Business Suite.","Weekly: film and gather footage for 7 Reels, 7 carousels and 7 Stories.","Generate each day’s 3 ideas with Today’s 3 posts (change the date).","Make the Reels here. Build carousels and Stories from your photos.","Check captions, eye colors, music rights and any paid or gifted disclosure.","In Meta Business Suite, schedule all 21 for the coming week, choosing Instagram and Facebook.","Daily: confirm all 3 published and reply to comments.","Weekly: import the insights CSV in 06 Growth and adjust."].forEach((x,i)=>{const l=el("label",d),c=el("input",l);c.type="checkbox";c.checked=!!t[i];c.onchange=()=>{t[i]=c.checked;try{localStorage.setItem("auto3",JSON.stringify(t))}catch{}};l.append(" "+(i+1)+". "+x)})})();
+
+;(()=>{const g=[...$("cal").querySelectorAll("button")].find(b=>b.textContent=="✨ Generate 3 posts");if(!g)return;const day3=g.parentNode,dt=day3.querySelector("input[type=date]");
+const pick=el("input",day3);pick.type="file";pick.accept="image/*,video/*";pick.multiple=true;pick.hidden=true;const note=el("p",day3);note.setAttribute("role","status");const box=el("div",day3);
+const say=t=>{note.textContent=t;$("status").textContent=t};
+const B=(p,n,f)=>{const b=el("button",p,n);b.className="small";b.style.margin="3px";b.onclick=f;return b};
+const save=async(data,filename)=>{await linked;if(!downloads)throw{message:"Saving isn’t available in this view"};await downloads.save({filename,data})};
+const slide=async(blobIn,text,h)=>{const bm=await createImageBitmap(blobIn),c=document.createElement("canvas");c.width=1080;c.height=h;const x=c.getContext("2d"),k=Math.min(1080/bm.width,h/bm.height);x.fillStyle="#f4ede6";x.fillRect(0,0,1080,h);x.drawImage(bm,(1080-bm.width*k)/2,(h-bm.height*k)/2,bm.width*k,bm.height*k);
+ let size=60;x.textAlign="center";do{x.font="600 "+size+"px Figtree,sans-serif";size-=2}while(x.measureText(text).width>940&&size>24);const w=x.measureText(text).width+48,y=h-(h>1500?420:130);x.fillStyle="rgba(74,74,74,.82)";x.fillRect(540-w/2,y-62,w,92);x.fillStyle="#fff";x.fillText(text,540,y);return new Promise(r=>c.toBlob(r,"image/png"))};
+const exportVideo=async(items,name)=>{if(busy)return say("Wait for the current job to finish.");const keep=media.slice();busy=true;say("Making your "+name+"…");
+ try{media.length=0;media.push(...items);const r=await render();await save(r.b,"two-tone-tales-"+name+"-"+dt.value+".mp4");say(name+" saved.")}catch(e){say(name+" not saved. "+(e?.message||"Try again."))}
+ media.length=0;media.push(...keep);busy=false;const said=note.textContent;draw();say(said)};
+async function build(){if(!media.length){say("Choose your photos or videos.");return pick.click()}if(busy)return;g.disabled=true;say("Building 3 posts from your files…");box.textContent="";
+ const row=D.c.find(x=>x[0]>=dt.value)||D.c.at(-1),pool=[];for(let k=0;k<3;k++)media.forEach(m=>m.frames?.[k]&&pool.push(m.frames[k]));
+ let p,how;try{await linked;if(!sample)await connect();if(!sample)throw 0;const lim=await sample.limits();if(!lim.images)throw 0;
+  p=await sample.json(`Two Tone Tales, a soft-luxury pet brand. Dior is a male Pomsky with one blue and one brown eye. Using only what is visible in the attached images, plan three posts. Calendar concept for the day: ${JSON.stringify(row[5])} (ignore it if the images don’t fit). Invent no events or products. Reply with JSON only: {"reel":{"hook":"","cta":"","caption":""},"carousel":{"slides":["","","","",""],"caption":""},"story":{"hook":"","caption":""}}. Each on-image text max 7 words.`,{images:pool.slice(0,lim.images.maxCount)});
+  if(!p?.reel?.hook||!p.carousel?.slides||!p.story?.hook)throw 0;how="Written by AI from your files."}
+ catch{const n=$("note").value.trim();how="AI didn’t review these files, so this is general wording. Edit or check it before posting.";
+  p={reel:{hook:n?"POV: "+n:"Wait for this little moment",cta:"Would your pup do this?",caption:(n||"A little moment from my day")+". Love, Dior"},carousel:{slides:["A little tale","Look closer","That face","One more","Save for a smile"],caption:"Swipe for the little moments. Which is your favorite?"},story:{hook:"How is your day going?",caption:"Add a poll sticker in Instagram."}}}
+ const tags="\n#TwoToneTales #Pomsky #PomskyLife #DogsOfInstagram #PetMoments";el("p",box,how);
+ const card=(title,caption)=>{const d=el("div",box);d.style.cssText="background:var(--card);border:2px solid var(--tan);border-radius:10px;padding:10px;margin:8px 0";el("h3",d,title);const t=el("textarea",d);t.rows=4;t.value=caption+tags;t.ariaLabel=title+" caption";B(d,"Copy caption",()=>navigator.clipboard.writeText(t.value).then(()=>say("Caption copied."),()=>{t.select();say("Press copy on your keyboard.")}));return d};
+ const r=card("1. Reel",p.reel.caption+"\n"+p.reel.cta);const hk=el("input",r);hk.value=p.reel.hook;hk.ariaLabel="Reel opening text";
+ B(r,"⬇ Download Reel MP4",()=>exportVideo(media.map((m,i)=>({...m,text:i==0?hk.value:i==media.length-1?p.reel.cta:"",secs:media.length==1&&m.video?Math.max(3,Math.min(15,Math.ceil(m.node.duration)||7)):m.secs})),"reel"));
+ const c=card("2. Carousel (4:5 slides)",p.carousel.caption),strip=el("div",c);strip.className="gal";const slides=[];
+ try{const n=Math.min(5,pool.length);for(let i=0;i<n;i++){const b=await slide(pool[i],String(p.carousel.slides[i]||""),1350);slides.push(b);el("img",strip).src=URL.createObjectURL(b)}}catch{el("p",c,"Some slides couldn’t be made from these files.")}
+ B(c,"⬇ Download "+slides.length+" slides",async()=>{let i=0;try{for(;i<slides.length;i++)await save(slides[i],"two-tone-tales-slide-"+(i+1)+".png");say("All slides saved.")}catch{say("Saved "+i+" of "+slides.length+" slides. Tap again to retry.")}});
+ const st=card("3. Story",p.story.caption),v=media.find(m=>m.video);
+ if(v)B(st,"⬇ Download Story video",()=>exportVideo([{...v,text:p.story.hook,secs:Math.max(3,Math.min(15,Math.ceil(v.node.duration)||7))}],"story"));
+ B(st,"⬇ Download Story image",async()=>{try{await save(await slide((media.find(m=>!m.video)||media[0]).thumb,p.story.hook,1920),"two-tone-tales-story.png");say("Story image saved.")}catch(e){say("Story not saved. "+(e?.message||"Try again."))}});
+ g.disabled=false;say("Your 3 posts are ready below.")}
+g.onclick=()=>build().catch(()=>{g.disabled=false;say("Couldn’t build the posts. Try different files.")});
+pick.onchange=async()=>{const bad=[];for(const file of pick.files)try{await add(file)}catch{bad.push(file.name)}pick.value="";draw();persist();if(media.length)await build();if(bad.length)say("Failed to load: "+bad.join(", "))}})();
+let endVoice=null;
+const endLength=async()=>{if(!endVoice)return 2;try{const d=await new OfflineAudioContext(1,1,48000).decodeAudioData(await endVoice.arrayBuffer());return Math.max(2,d.duration+.6)}catch{return 2}};
+;(()=>{const spots=[];
+const show2=()=>spots.forEach(x=>{x.st.textContent=endVoice?"✅ End voice ready: "+(endVoice.name||"saved audio")+". It plays only over the logo.":"No end voice added yet.";x.play.hidden=x.rm.hidden=!endVoice});
+const tell=t=>{spots.forEach(x=>x.st.textContent=t);$("status").textContent=t};
+const take=async file=>{if(!file)return;try{await new OfflineAudioContext(1,1,48000).decodeAudioData(await file.arrayBuffer())}catch{return tell("❌ That audio couldn’t be read. Try an MP3.")}endVoice=file;$("end").checked=true;show2();try{db=await idb;db.transaction("p","readwrite").objectStore("p").put(file,"endvoice")}catch{tell("Added, but it couldn’t be saved on this device.")}};
+["prod","reel","lib"].forEach(id=>{const box=document.createElement("div");box.className="endvoice";box.style.cssText="border:2px solid var(--tan);border-radius:10px;padding:10px;margin:10px 0;background:var(--card);text-align:center";const h=$(id).querySelector(":scope>h2");h?h.after(box):$(id).prepend(box);
+ el("h3",box,"End card voice");const l=el("label",box,"🎙 Add End Card Voice");l.className="pick";const i=el("input",l);i.type="file";i.accept="audio/*";i.hidden=true;i.onchange=()=>{take(i.files[0]);i.value=""};
+ const st=el("p",box);st.setAttribute("role","status");
+ const btn=(n,fn)=>{const b=el("button",box,n);b.className="small";b.style.margin="3px";b.onclick=fn;return b};
+ const play=btn("▶ Play voice",()=>new Audio(URL.createObjectURL(endVoice)).play().catch(()=>tell("Couldn’t play it here.")));
+ const rm=btn("Remove voice",async()=>{endVoice=null;show2();try{db=await idb;db.transaction("p","readwrite").objectStore("p").delete("endvoice")}catch{}});
+ spots.push({st,play,rm})});
+show2();(async()=>{db=await idb;if(!db)return;const q=db.transaction("p").objectStore("p").get("endvoice");q.onsuccess=()=>{if(q.result){endVoice=q.result;show2()}}})()})();
 (async()=>{db=await idb;if(!db)return;const q=db.transaction("p").objectStore("p").get("now");q.onsuccess=async()=>{const v=q.result;if(!v||media.length)return;for(const x of v.media)try{await add(x.file,x)}catch{}$("note").value=v.note||"";project=v.project||{};project.sent=[];delete project.directions;if(project.current)show(project.current);refreshFactory();draw()}})();
 </script></body></html>
